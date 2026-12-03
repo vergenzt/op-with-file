@@ -6,7 +6,8 @@ usage: op-with-file <op_file_ref> [...] -- CMD [ARG...]
 Use 1Password as a secure, synchronized backing store to wrap commands which
 ordinarily store files on disk.
 
-Each `<op_file_ref>` should be a 1Password secret reference to a file-type field.
+Each `<op_file_ref>` should be a 1Password secret reference to a file-type field. The item must
+already exist, but the field does not have to.
 See: https://www.1password.dev/cli/secret-references
 
 Runs three steps:
