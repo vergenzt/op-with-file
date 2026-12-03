@@ -14,5 +14,10 @@ Runs three steps:
     those files to envvars `OP_FILE_<filename>`.
  2. Runs the given command and args, with `$OP_FILE_<filename>` substituted for the filenames
     (so CMD doesn't have to be a shell) in addition to being passed in the environment.
- 3. If any of the files are modified, writes the modified files back to their 1Password items.
+ 3. If any of the files are modified, writes the modified files back to their 1Password items, then
+    securely deletes the files.
 ```
+
+## LLM disclosure
+
+The design and this readme were authored by me, the human. The implementation will be drafted by LLM with thorough review/revision by me to finalize it and ensure it meets my standards.
