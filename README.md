@@ -16,6 +16,10 @@ Runs three steps:
     (so CMD doesn't have to be a shell) in addition to being passed in the environment.
  3. If any of the files are modified, writes the modified files back to their 1Password items, then
     securely deletes the files.
+
+This tool relies on the `op` CLI to interface with 1Password. It must be available on `$PATH`,
+support the `op read` and `op edit` subcommands, and must be authenticated via the environment
+before invocation of this command.
 ```
 
 ## LLM disclosure
