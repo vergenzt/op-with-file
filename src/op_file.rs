@@ -1,8 +1,8 @@
-use std::{fs, fs::Permissions, io, os::unix::fs::PermissionsExt, path::Path};
+use std::{fs, fs::Permissions, io, os::unix::fs::PermissionsExt};
 
 use tempfile::TempDir;
 
-use crate::op_ref::OpRef;
+use crate::{file_name::FileName, op_ref::OpRef};
 
 /// A file fetched from 1Password into its own temp dir, named as it is in 1Password. The dir is
 /// deleted when this is dropped.
@@ -18,22 +18,23 @@ impl<'a> OpFile<'a> {
     /// Fetches the file, or if the field doesn't exist yet, leaves its path (named after the
     /// field) for CMD to create.
     pub fn fetch(fileref: &'a OpRef) -> io::Result<Self> {
-        let tmpdir = tmpdir()?;
-        let dir = tmpdir.path();
-        let (path, original) = match fileref.file_name()? {
-            Some(name) => {
-                let path = temp_path(dir, &name)?;
-                fileref.read_to(&path)?;
-                let original = fs::read(&path)?;
-                (path, Some(original))
-            }
+        let (name, exists) = match fileref.file_name()? {
+            Some(name) => (name, true),
             None => {
-                eprintln!(
-                    "op-with-file: field {:?} doesn't exist yet",
-                    fileref.field()
-                );
-                (temp_path(dir, fileref.field())?, None)
+                let field = fileref.field();
+                eprintln!("op-with-file: field {field:?} doesn't exist yet");
+                (field.parse::<FileName>().map_err(io::Error::other)?, false)
             }
+        };
+        let tmpdir = tmpdir()?;
+        let dir = tmpdir.path().to_str();
+        let dir = dir.ok_or_else(|| io::Error::other("non-UTF-8 temp dir"))?;
+        let path = format!("{dir}/{name}");
+        let original = if exists {
+            fileref.read_to(&path)?;
+            Some(fs::read(&path)?)
+        } else {
+            None
         };
         Ok(OpFile {
             fileref,
@@ -64,30 +65,4 @@ fn tmpdir() -> io::Result<TempDir> {
     builder.prefix("op-with-file-");
     builder.permissions(Permissions::from_mode(0o700));
     builder.tempdir()
-}
-
-/// The path for file `name` in `dir`, provided it's a plain file name that can't escape `dir`.
-fn temp_path(dir: &Path, name: &str) -> io::Result<String> {
-    if Path::new(name).file_name() != Some(name.as_ref()) {
-        let msg = format!("unsafe file name: {name:?}");
-        return Err(io::Error::other(msg));
-    }
-    let path = dir.join(name).into_os_string().into_string();
-    path.map_err(|p| io::Error::other(format!("non-UTF-8 temp path: {p:?}")))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn temp_path_rejects_names_that_escape_dir() {
-        let dir = Path::new("/tmp/d");
-        for name in ["f", "f.json", ".hidden", "...", "a b", "a\\b"] {
-            assert_eq!(temp_path(dir, name).unwrap(), format!("/tmp/d/{name}"));
-        }
-        for name in ["", ".", "..", "/", "a/b", "/a", "a/", "../a", "./a", "a/.."] {
-            assert!(temp_path(dir, name).is_err(), "{name:?}");
-        }
-    }
 }

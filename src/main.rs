@@ -7,6 +7,7 @@ use args::Args;
 use op_file::OpFile;
 
 mod args;
+mod file_name;
 mod op_bin;
 mod op_file;
 mod op_file_var;

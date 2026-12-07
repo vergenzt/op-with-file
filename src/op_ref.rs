@@ -1,6 +1,6 @@
 use std::{io, process::Stdio, str::FromStr};
 
-use crate::{op_bin, op_item::OpItem};
+use crate::{file_name::FileName, op_bin, op_item::OpItem};
 
 /// A 1Password secret reference `op://vault/item/[section/]field`, minus any `?query`
 /// (we always read the file's name, then its content).
@@ -58,9 +58,12 @@ impl OpRef {
     }
 
     /// The file's name in 1Password, or `None` if the field doesn't exist yet (but the item does).
-    pub fn file_name(&self) -> io::Result<Option<String>> {
+    pub fn file_name(&self) -> io::Result<Option<FileName>> {
         match self.read_attribute("type") {
-            Ok(file_kind) if file_kind == "file" => self.read_attribute("name").map(Some),
+            Ok(file_kind) if file_kind == "file" => {
+                let name = self.read_attribute("name")?;
+                name.parse().map(Some).map_err(io::Error::other)
+            }
             Ok(other_kind) => {
                 let msg = format!("field {:?} is a {other_kind} field, not a file", self.field);
                 Err(io::Error::other(msg))

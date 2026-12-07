@@ -1,5 +1,3 @@
-use std::ffi::OsString;
-
 use lexopt::prelude::*;
 
 use crate::{op_file_var::OpFileVar, op_ref::OpRef};
@@ -7,8 +5,8 @@ use crate::{op_file_var::OpFileVar, op_ref::OpRef};
 pub struct Args {
     pub filevar: OpFileVar,
     pub fileref: OpRef,
-    pub cmd_bin: OsString,
-    pub cmd_args: Vec<OsString>,
+    pub cmd_bin: String,
+    pub cmd_args: Vec<String>,
 }
 
 impl Args {
@@ -25,8 +23,10 @@ impl Args {
                 }
                 Value(op_ref) if fileref.is_none() => fileref = Some(op_ref.string()?.parse()?),
                 Value(cmd_bin_val) => {
-                    cmd_bin = Some(cmd_bin_val);
-                    cmd_args.extend(parser.raw_args()?);
+                    cmd_bin = Some(cmd_bin_val.string()?);
+                    for arg in parser.raw_args()? {
+                        cmd_args.push(arg.string()?);
+                    }
                 }
                 _ => Err(arg.unexpected())?,
             }
