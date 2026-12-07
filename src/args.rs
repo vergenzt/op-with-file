@@ -7,7 +7,7 @@ use crate::{op_file_var::OpFileVar, op_ref::OpRef};
 pub struct Args {
     pub filevar: OpFileVar,
     pub fileref: OpRef,
-    pub cmd: OsString,
+    pub cmd_bin: OsString,
     pub cmd_args: Vec<OsString>,
 }
 
@@ -16,29 +16,25 @@ impl Args {
     pub fn parse(mut parser: lexopt::Parser) -> Result<Self, lexopt::Error> {
         let mut filevar = None;
         let mut fileref = None;
-        let cmd = loop {
-            let Some(arg) = parser.next()? else {
-                Err(if fileref.is_none() {
-                    "missing <op_file_ref>"
-                } else {
-                    "missing CMD"
-                })?
-            };
+        let mut cmd_bin = None;
+        let mut cmd_args = vec![];
+        while let Some(arg) = parser.next()? {
             match arg {
                 Short('e') | Long("envvar") if filevar.is_none() => {
                     filevar = Some(parser.value()?.string()?.parse()?)
                 }
-                Value(v) if fileref.is_none() => fileref = Some(v.string()?.parse()?),
-                Value(cmd) => break cmd,
+                Value(op_ref) if fileref.is_none() => fileref = Some(op_ref.string()?.parse()?),
+                Value(cmd_bin_val) => {
+                    cmd_bin = Some(cmd_bin_val);
+                    cmd_args.extend(parser.raw_args()?);
+                }
                 _ => Err(arg.unexpected())?,
             }
-        };
-        // Everything after CMD is its own, even if it looks like one of our options.
-        let cmd_args = parser.raw_args()?.collect();
+        }
         Ok(Args {
             filevar: filevar.unwrap_or_default(),
-            fileref: fileref.expect("CMD is only accepted after <op_file_ref>"),
-            cmd,
+            fileref: fileref.ok_or("missing <op_file_ref>")?,
+            cmd_bin: cmd_bin.ok_or("missing CMD")?,
             cmd_args,
         })
     }
@@ -71,7 +67,8 @@ mod tests {
                 "op://V/I/f".parse::<OpRef>().unwrap(),
                 "{args:?}"
             );
-            assert_eq!(parsed.cmd, "cmd", "{args:?}");
+            assert_eq!(parsed.cmd_bin, "cmd", "{args:?}");
+            assert!(parsed.cmd_args.is_empty(), "{args:?}");
         }
     }
 
@@ -85,6 +82,7 @@ mod tests {
     fn args_after_cmd_are_not_parsed() {
         let parsed = parse_args(&["op://V/I/f", "cmd", "-e", "X", "--", "-x"]).unwrap();
         assert_eq!(parsed.filevar, OpFileVar::default());
+        assert_eq!(parsed.cmd_bin, "cmd");
         assert_eq!(parsed.cmd_args, ["-e", "X", "--", "-x"]);
     }
 

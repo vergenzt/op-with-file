@@ -1,19 +1,25 @@
-use std::{fs, io, path::Path};
+use std::{fs, fs::Permissions, io, os::unix::fs::PermissionsExt, path::Path};
+
+use tempfile::TempDir;
 
 use crate::op_ref::OpRef;
 
-/// A file fetched from 1Password into a temp dir, named as it is in 1Password.
+/// A file fetched from 1Password into its own temp dir, named as it is in 1Password. The dir is
+/// deleted when this is dropped.
 pub struct OpFile<'a> {
     pub fileref: &'a OpRef,
     pub path: String,
     /// `None` if the field doesn't exist yet (so no file was fetched).
     original: Option<Vec<u8>>,
+    _tmpdir: TempDir,
 }
 
 impl<'a> OpFile<'a> {
     /// Fetches the file, or if the field doesn't exist yet, leaves its path (named after the
     /// field) for CMD to create.
-    pub fn fetch(fileref: &'a OpRef, dir: &Path) -> io::Result<Self> {
+    pub fn fetch(fileref: &'a OpRef) -> io::Result<Self> {
+        let tmpdir = tmpdir()?;
+        let dir = tmpdir.path();
         let (path, original) = match fileref.file_name()? {
             Some(name) => {
                 let path = temp_path(dir, &name)?;
@@ -33,6 +39,7 @@ impl<'a> OpFile<'a> {
             fileref,
             path,
             original,
+            _tmpdir: tmpdir,
         })
     }
 
@@ -49,6 +56,14 @@ impl<'a> OpFile<'a> {
         }
         Ok(())
     }
+}
+
+/// A new private temp dir, deleted on drop.
+fn tmpdir() -> io::Result<TempDir> {
+    let mut builder = tempfile::Builder::new();
+    builder.prefix("op-with-file-");
+    builder.permissions(Permissions::from_mode(0o700));
+    builder.tempdir()
 }
 
 /// The path for file `name` in `dir`, provided it's a plain file name that can't escape `dir`.

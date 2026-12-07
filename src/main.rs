@@ -1,15 +1,10 @@
 use std::{
-    fs::Permissions,
     io,
-    os::unix::fs::PermissionsExt,
     process::{Command, exit},
 };
 
 use args::Args;
 use op_file::OpFile;
-use tempfile::TempDir;
-
-use crate::op_file_var::OpFileVar;
 
 mod args;
 mod op_bin;
@@ -37,25 +32,16 @@ fn main() {
 
 fn run_with_file(args: &Args) -> io::Result<i32> {
     let Args {
-        filevar: filevar @ OpFileVar { name },
+        filevar,
         fileref,
-        cmd,
+        cmd_bin,
         cmd_args,
     } = args;
-    let tmpdir = tmpdir()?;
-    let dir = tmpdir.path();
-    let file @ OpFile { path, .. } = &OpFile::fetch(fileref, dir)?;
-    let status = Command::new(cmd)
-        .args(filevar.subst_all(cmd_args, path))
-        .env(name, path)
+    let file = OpFile::fetch(fileref)?;
+    let status = Command::new(cmd_bin)
+        .args(filevar.subst_all(cmd_args, &file.path))
+        .env(&filevar.name, &file.path)
         .status()?;
     file.write_back_if_modified()?;
     Ok(status.code().unwrap_or(1))
-} // `dir` is deleted here, including on error.
-
-fn tmpdir() -> io::Result<TempDir> {
-    let mut builder = tempfile::Builder::new();
-    builder.prefix("op-with-file-");
-    builder.permissions(Permissions::from_mode(0o700));
-    builder.tempdir()
 }
