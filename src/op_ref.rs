@@ -1,8 +1,6 @@
-use std::{
-    io,
-    process::{Command, Stdio},
-    str::FromStr,
-};
+use std::{io, process::Stdio, str::FromStr};
+
+use crate::{op_bin, op_item::OpItem};
 
 /// A 1Password secret reference `op://vault/item/[section/]field`, minus any `?query`
 /// (we always read the file's name, then its content).
@@ -55,30 +53,55 @@ impl FromStr for OpRef {
 }
 
 impl OpRef {
-    /// The file's name in 1Password.
-    pub fn read_name(&self) -> io::Result<String> {
-        op(&[
-            "read",
-            "--no-newline",
-            &format!("{}?attribute=name", self.uri),
-        ])
+    pub fn field(&self) -> &str {
+        &self.field
     }
 
+    /// The file's name in 1Password, or `None` if the field doesn't exist yet (but the item does).
+    pub fn file_name(&self) -> io::Result<Option<String>> {
+        match self.read_attribute("type") {
+            Ok(file_kind) if file_kind == "file" => self.read_attribute("name").map(Some),
+            Ok(other_kind) => {
+                let msg = format!("field {:?} is a {other_kind} field, not a file", self.field);
+                Err(io::Error::other(msg))
+            }
+            // Only a missing field is recoverable; report any other failure (e.g. network).
+            Err(read_err) => {
+                if self.item_has_field()? {
+                    Err(read_err)
+                } else {
+                    Ok(None)
+                }
+            }
+        }
+    }
+
+    /// The field's `attribute` (e.g. `type` or `name`). On failure, the error holds `op`'s message
+    /// instead of it being printed, since the caller may recover (e.g. if the field doesn't exist
+    /// yet).
+    fn read_attribute(&self, attribute: &str) -> io::Result<String> {
+        let uri = format!("{}?attribute={attribute}", self.uri);
+        op_bin::run_with_stderr(&["read", "--no-newline", &uri], Stdio::piped())
+    }
+
+    /// Whether the ref's item has the field, per `op item get`. Fails (with `op`'s error printed)
+    /// if the item can't be fetched, e.g. because it doesn't exist.
+    fn item_has_field(&self) -> io::Result<bool> {
+        let item = OpItem::get(&self.vault, &self.item)?;
+        Ok(item.has_field(self.section.as_deref(), &self.field))
+    }
+
+    /// Uses `--out-file` rather than stdout, which `op` (2.30.3) corrupts for non-UTF-8 files:
+    /// invalid bytes come out as U+FFFD. `--out-file` also creates the file as 0600.
     pub fn read_to(&self, path: &str) -> io::Result<()> {
-        op(&["read", "--out-file", path, &self.uri])?;
+        op_bin::run(&["read", "--out-file", path, &self.uri])?;
         Ok(())
     }
 
     pub fn write_from(&self, path: &str) -> io::Result<()> {
-        let assignment = self.file_assignment(path);
-        op(&[
-            "item",
-            "edit",
-            &self.item,
-            "--vault",
-            &self.vault,
-            &assignment,
-        ])?;
+        let Self { item, vault, .. } = self;
+        let assignment = &self.file_assignment(path);
+        op_bin::run(&["item", "edit", item, "--vault", vault, assignment])?;
         Ok(())
     }
 
@@ -93,20 +116,6 @@ impl OpRef {
             .unwrap_or_default();
         format!("{section}{}[file]={path}", escape(&self.field))
     }
-}
-
-/// Runs `op` (leaving stdin/stderr attached for prompts and errors) and returns its stdout.
-fn op(args: &[&str]) -> io::Result<String> {
-    let output = Command::new("op")
-        .args(args)
-        .stdin(Stdio::inherit())
-        .stderr(Stdio::inherit())
-        .output()?;
-    if !output.status.success() {
-        let msg = format!("`op {}` failed", args[..2].join(" "));
-        return Err(io::Error::other(msg));
-    }
-    String::from_utf8(output.stdout).map_err(io::Error::other)
 }
 
 #[cfg(test)]

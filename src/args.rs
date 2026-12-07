@@ -1,11 +1,11 @@
-use std::{ffi::OsString, io, process::Command};
+use std::ffi::OsString;
 
 use lexopt::prelude::*;
 
-use crate::{file_var::FileVar, op_ref::OpRef};
+use crate::{op_file_var::OpFileVar, op_ref::OpRef};
 
 pub struct Args {
-    pub filevar: FileVar,
+    pub filevar: OpFileVar,
     pub fileref: OpRef,
     pub cmd: OsString,
     pub cmd_args: Vec<OsString>,
@@ -42,20 +42,6 @@ impl Args {
             cmd_args,
         })
     }
-
-    /// Runs CMD with `$NAME` replaced by `path` in its args (not CMD itself), and `NAME=path` in
-    /// its environment.
-    pub fn run_command(&self, path: &str) -> io::Result<i32> {
-        let status = Command::new(&self.cmd)
-            .args(
-                self.cmd_args
-                    .iter()
-                    .map(|arg| self.filevar.substitute(arg, path)),
-            )
-            .env(self.filevar.name(), path)
-            .status()?;
-        Ok(status.code().unwrap_or(1))
-    }
 }
 
 #[cfg(test)]
@@ -75,7 +61,11 @@ mod tests {
             &["op://V/I/f", "--envvar", "X", "--", "cmd"],
         ] {
             let parsed = parse_args(args).unwrap();
-            assert_eq!(parsed.filevar, "X".parse::<FileVar>().unwrap(), "{args:?}");
+            assert_eq!(
+                parsed.filevar,
+                "X".parse::<OpFileVar>().unwrap(),
+                "{args:?}"
+            );
             assert_eq!(
                 parsed.fileref,
                 "op://V/I/f".parse::<OpRef>().unwrap(),
@@ -88,21 +78,14 @@ mod tests {
     #[test]
     fn defaults_to_op_file() {
         let parsed = parse_args(&["op://V/I/f", "cmd"]).unwrap();
-        assert_eq!(parsed.filevar.name(), "OP_FILE");
+        assert_eq!(parsed.filevar.name, "OP_FILE");
     }
 
     #[test]
     fn args_after_cmd_are_not_parsed() {
         let parsed = parse_args(&["op://V/I/f", "cmd", "-e", "X", "--", "-x"]).unwrap();
-        assert_eq!(parsed.filevar, FileVar::default());
+        assert_eq!(parsed.filevar, OpFileVar::default());
         assert_eq!(parsed.cmd_args, ["-e", "X", "--", "-x"]);
-    }
-
-    #[test]
-    fn cmd_itself_is_not_substituted() {
-        // If `$OP_FILE` were substituted, this would run `true` and succeed.
-        let parsed = parse_args(&["op://V/I/f", "$OP_FILE"]).unwrap();
-        assert!(parsed.run_command("/usr/bin/true").is_err());
     }
 
     #[test]
