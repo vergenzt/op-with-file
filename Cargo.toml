@@ -1,0 +1,8 @@
+[package]
+name = "op-with-file"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+ctrlc = { version = "3", features = ["termination"] }
+lexopt = "0.3"
