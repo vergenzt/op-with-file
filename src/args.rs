@@ -11,13 +11,16 @@ pub struct Args {
 
 impl Args {
     /// Parses `[-e NAME] <op_file_ref> [-e NAME] [--] CMD [ARG...]`.
-    pub fn parse(mut parser: lexopt::Parser) -> Result<Self, lexopt::Error> {
+    ///
+    /// Returns `None` if help was requested via `-h`/`--help`.
+    pub fn parse(mut parser: lexopt::Parser) -> Result<Option<Self>, lexopt::Error> {
         let mut filevar = None;
         let mut fileref = None;
         let mut cmd_bin = None;
         let mut cmd_args = vec![];
         while let Some(arg) = parser.next()? {
             match arg {
+                Short('h') | Long("help") => return Ok(None),
                 Short('e') | Long("envvar") if filevar.is_none() => {
                     filevar = Some(parser.value()?.string()?.parse()?)
                 }
@@ -31,12 +34,12 @@ impl Args {
                 _ => Err(arg.unexpected())?,
             }
         }
-        Ok(Args {
+        Ok(Some(Args {
             filevar: filevar.unwrap_or_default(),
             fileref: fileref.ok_or("missing <op_file_ref>")?,
             cmd_bin: cmd_bin.ok_or("missing CMD")?,
             cmd_args,
-        })
+        }))
     }
 }
 
@@ -45,7 +48,26 @@ mod tests {
     use super::*;
 
     fn parse_args(args: &[&str]) -> Result<Args, lexopt::Error> {
-        Args::parse(lexopt::Parser::from_args(args))
+        Args::parse(lexopt::Parser::from_args(args)).map(|a| a.expect("not help"))
+    }
+
+    #[test]
+    fn help() {
+        for args in [
+            &["-h"][..],
+            &["--help"],
+            &["-e", "X", "--help", "op://V/I/f", "cmd"],
+        ] {
+            assert!(
+                Args::parse(lexopt::Parser::from_args(args))
+                    .unwrap()
+                    .is_none(),
+                "{args:?}"
+            );
+        }
+        // After CMD, `--help` belongs to CMD.
+        let parsed = parse_args(&["op://V/I/f", "cmd", "--help"]).unwrap();
+        assert_eq!(parsed.cmd_args, ["--help"]);
     }
 
     #[test]

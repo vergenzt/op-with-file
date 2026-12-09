@@ -1,7 +1,12 @@
 # op-with-file
 
+<!--[[[cogsh
+echo '```'
+cargo run -q -- --help
+echo '```'
+]]]-->
 ```
-usage: op-with-file [-e OP_FILE] <op_file_ref> -- CMD [ARG...]
+usage: op-with-file [-e/--envvar OP_FILE] <op_file_ref> -- CMD [ARG...]
 
 Use 1Password as a secure, synchronized backing store to wrap commands which
 ordinarily work with files on disk.
@@ -21,6 +26,7 @@ This tool relies on the `op` CLI to interface with 1Password. It must be availab
 support the `op read` and `op item edit` subcommands, and must be authenticated via the environment
 before invocation of this command.
 ```
+<!--[[[end]]]-->
 
 ## LLM disclosure
 

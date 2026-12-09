@@ -14,13 +14,18 @@ mod op_file_var;
 mod op_item;
 mod op_ref;
 
-const USAGE: &str = "usage: op-with-file [-e OP_FILE] <op_file_ref> -- CMD [ARG...]";
+const HELP: &str = include_str!("help.txt");
 
 fn main() {
-    let args = Args::parse(lexopt::Parser::from_env()).unwrap_or_else(|e| {
-        eprintln!("op-with-file: {e}\n{USAGE}");
+    let parsed = Args::parse(lexopt::Parser::from_env()).unwrap_or_else(|e| {
+        let usage = HELP.lines().next().unwrap_or_default();
+        eprintln!("op-with-file: {e}\n{usage}\nTry 'op-with-file --help' for more information.");
         exit(2);
     });
+    let Some(args) = parsed else {
+        print!("{HELP}");
+        exit(0);
+    };
     // Keep running (and clean up) on SIGINT/SIGTERM/SIGHUP; the child still receives terminal signals.
     ctrlc::set_handler(|| {}).expect("signal handler");
 
