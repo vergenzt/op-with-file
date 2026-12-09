@@ -17,8 +17,6 @@ Runs three steps:
     (so CMD doesn't have to be a shell) in addition to being passed in the environment.
  3. If the file was modified, writes it back to its 1Password item, then securely deletes it.
 
-To use multiple files, nest invocations of `op-with-file` with distinct `--envvar` names.
-
 This tool relies on the `op` CLI to interface with 1Password. It must be available on `$PATH`,
 support the `op read` and `op item edit` subcommands, and must be authenticated via the environment
 before invocation of this command.
