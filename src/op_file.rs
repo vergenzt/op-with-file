@@ -9,9 +9,10 @@ use crate::{file_name::FileName, op_ref::OpRef};
 pub struct OpFile<'a> {
     pub fileref: &'a OpRef,
     pub path: String,
-    /// `None` if the field doesn't exist yet (so no file was fetched).
-    original: Option<Vec<u8>>,
-    _tmpdir: TempDir,
+    initial_contents: Option<Vec<u8>>,
+    /// TempDir ref stored to extend its lifetime
+    #[allow(dead_code)]
+    tmpdir: TempDir,
 }
 
 impl<'a> OpFile<'a> {
@@ -26,11 +27,11 @@ impl<'a> OpFile<'a> {
                 (field.parse::<FileName>().map_err(io::Error::other)?, false)
             }
         };
-        let tmpdir = tmpdir()?;
+        let tmpdir = private_tmpdir()?;
         let dir = tmpdir.path().to_str();
         let dir = dir.ok_or_else(|| io::Error::other("non-UTF-8 temp dir"))?;
         let path = format!("{dir}/{name}");
-        let original = if exists {
+        let initial_contents = if exists {
             fileref.read_to(&path)?;
             Some(fs::read(&path)?)
         } else {
@@ -39,20 +40,20 @@ impl<'a> OpFile<'a> {
         Ok(OpFile {
             fileref,
             path,
-            original,
-            _tmpdir: tmpdir,
+            initial_contents,
+            tmpdir,
         })
     }
 
     /// Writes the file back if it was modified, or created for a new field.
     pub fn write_back_if_modified(&self) -> io::Result<()> {
-        let current = match fs::read(&self.path) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound && self.original.is_none() => {
+        let current_contents = match fs::read(&self.path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound && self.initial_contents.is_none() => {
                 return Ok(());
             }
             result => result?,
         };
-        if Some(&current) != self.original.as_ref() {
+        if Some(&current_contents) != self.initial_contents.as_ref() {
             self.fileref.write_from(&self.path)?;
         }
         Ok(())
@@ -60,7 +61,7 @@ impl<'a> OpFile<'a> {
 }
 
 /// A new private temp dir, deleted on drop.
-fn tmpdir() -> io::Result<TempDir> {
+fn private_tmpdir() -> io::Result<TempDir> {
     let mut builder = tempfile::Builder::new();
     builder.prefix("op-with-file-");
     builder.permissions(Permissions::from_mode(0o700));

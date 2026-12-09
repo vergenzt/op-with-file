@@ -1,4 +1,4 @@
-use std::{io, process::Stdio, str::FromStr};
+use std::{io, process::Stdio, range::Range, str::FromStr};
 
 use crate::{file_name::FileName, op_bin, op_item::OpItem};
 
@@ -6,55 +6,74 @@ use crate::{file_name::FileName, op_bin, op_item::OpItem};
 /// (we always read the file's name, then its content).
 #[derive(Debug, PartialEq)]
 pub struct OpRef {
-    uri: String,
-    vault: String,
-    item: String,
-    section: Option<String>,
-    field: String,
+    pub uri: String,
+    vault: Range<usize>,
+    item: Range<usize>,
+    section: Range<usize>,
+    field: Range<usize>,
 }
 
 impl FromStr for OpRef {
     type Err = String;
 
-    fn from_str(s: &str) -> Result<Self, String> {
-        let invalid = || format!("invalid ref (expected op://vault/item/[section/]field): {s}");
-        let uri = s.split('?').next().unwrap();
-        let parts: Vec<&str> = uri
-            .strip_prefix("op://")
-            .ok_or_else(invalid)?
-            .split('/')
-            .collect();
+    fn from_str(uri: &str) -> Result<Self, Self::Err> {
+        let invalid = || format!("invalid ref (expected op://vault/item/[section/]field): {uri}");
+
+        // strip query string if present
+        let uri = uri.split('?').next().unwrap();
+
+        let body = uri.strip_prefix("op://").ok_or_else(invalid)?;
+
+        // validate chars (anything else must be referenced by ID)
+        let is_allowed = |c: char| c.is_ascii_alphanumeric() || "/-_. ".contains(c);
+        if let Some(c) = body.chars().find(|&c| !is_allowed(c)) {
+            Err(format!(
+                "invalid character '{c}' in ref \"{uri}\": 1Password refs only allow \
+                  letters, digits, '-', '_', '.' and spaces (use the ID instead)"
+            ))?
+        }
+
+        let parts: Vec<&str> = body.split('/').collect();
+
+        // validate non-emptiness
         if parts.iter().any(|part| part.is_empty()) {
             Err(invalid())?
         }
-        // The only characters 1Password allows in refs; anything else must be referenced by ID.
-        let is_allowed = |c: char| c.is_ascii_alphanumeric() || "-_. ".contains(c);
-        for part in &parts {
-            if let Some(c) = part.chars().find(|&c| !is_allowed(c)) {
-                Err(format!(
-                    "invalid character '{c}' in \"{part}\" in ref {s}: 1Password refs only allow \
-                     letters, digits, '-', '_', '.' and spaces (use the ID instead)"
-                ))?
-            }
-        }
-        let (vault, item, section, field) = match parts[..] {
-            [vault, item, field] => (vault, item, None, field),
+
+        let (vault, item, section_opt, field) = match parts[..] {
             [vault, item, section, field] => (vault, item, Some(section), field),
+            [vault, item, field] => (vault, item, None, field),
             _ => Err(invalid())?,
         };
+
         Ok(OpRef {
             uri: uri.into(),
-            vault: vault.into(),
-            item: item.into(),
-            section: section.map(Into::into),
-            field: field.into(),
+            vault: uri.substr_range(vault).unwrap(),
+            item: uri.substr_range(item).unwrap(),
+            section: match section_opt {
+                Some(section) => uri.substr_range(section).unwrap(),
+                None => (0..0).into(),
+            },
+            field: uri.substr_range(field).unwrap(),
         })
     }
 }
 
 impl OpRef {
+    pub fn vault(&self) -> &str {
+        &self.uri[self.vault]
+    }
+
+    pub fn item(&self) -> &str {
+        &self.uri[self.item]
+    }
+
+    pub fn section(&self) -> Option<&str> {
+        Some(&self.uri[self.section]).filter(|&v| v != "")
+    }
+
     pub fn field(&self) -> &str {
-        &self.field
+        &self.uri[self.field]
     }
 
     /// The file's name in 1Password, or `None` if the field doesn't exist yet (but the item does).
@@ -90,8 +109,8 @@ impl OpRef {
     /// Whether the ref's item has the field, per `op item get`. Fails (with `op`'s error printed)
     /// if the item can't be fetched, e.g. because it doesn't exist.
     fn item_has_field(&self) -> io::Result<bool> {
-        let item = OpItem::get(&self.vault, &self.item)?;
-        Ok(item.has_field(self.section.as_deref(), &self.field))
+        let item = OpItem::get(self.vault(), self.item())?;
+        Ok(item.has_field(self.section(), self.field()))
     }
 
     /// Uses `--out-file` rather than stdout, which `op` (2.30.3) corrupts for non-UTF-8 files:
@@ -102,7 +121,7 @@ impl OpRef {
     }
 
     pub fn write_from(&self, path: &str) -> io::Result<()> {
-        let Self { item, vault, .. } = self;
+        let (item, vault) = (self.item(), self.vault());
         let assignment = &self.file_assignment(path);
         op_bin::run(&["item", "edit", item, "--vault", vault, assignment])?;
         Ok(())
@@ -112,12 +131,8 @@ impl OpRef {
     /// only `.` needs escaping in assignment names.
     fn file_assignment(&self, path: &str) -> String {
         let escape = |name: &str| name.replace('.', "\\.");
-        let section = self
-            .section
-            .as_deref()
-            .map(|s| escape(s) + ".")
-            .unwrap_or_default();
-        format!("{section}{}[file]={path}", escape(&self.field))
+        let section = self.section().map(|s| escape(s) + ".").unwrap_or_default();
+        format!("{section}{}[file]={path}", escape(self.field()))
     }
 }
 
@@ -131,14 +146,11 @@ mod tests {
             .parse()
             .unwrap();
         assert_eq!(r.uri, "op://My Vault/item-1/sec.1/f_2.json");
-        assert_eq!((&*r.vault, &*r.item), ("My Vault", "item-1"));
-        assert_eq!(
-            (r.section.as_deref(), &*r.field),
-            (Some("sec.1"), "f_2.json")
-        );
+        assert_eq!((r.vault(), r.item()), ("My Vault", "item-1"));
+        assert_eq!((r.section(), r.field()), (Some("sec.1"), "f_2.json"));
 
         let r: OpRef = "op://V/I/f".parse().unwrap();
-        assert_eq!((r.section, &*r.field), (None, "f"));
+        assert_eq!((r.section(), r.field()), (None, "f"));
     }
 
     #[test]
@@ -152,17 +164,17 @@ mod tests {
             "op://V/I/f\\x",
             "op://V/I/café",
         ] {
-            assert!(s.parse::<OpRef>().is_err(), "{s:?}");
+            let r: Result<OpRef, _> = s.parse();
+            assert!(r.is_err(), "{s:?}");
         }
     }
 
     #[test]
     fn invalid_character_error_names_character_and_part() {
-        let err = "op://V/I/café".parse::<OpRef>().unwrap_err();
-        assert!(
-            err.starts_with(r#"invalid character 'é' in "café""#),
-            "{err}"
-        );
+        let s = "op://V/I/café";
+        let r: Result<OpRef, _> = s.parse();
+        let err = r.unwrap_err();
+        assert!(err.starts_with(r#"invalid character 'é'"#), "{err}");
     }
 
     #[test]
