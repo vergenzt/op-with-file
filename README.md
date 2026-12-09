@@ -26,4 +26,4 @@ before invocation of this command.
 
 ## LLM disclosure
 
-The design and this readme were authored by me, the human. The implementation will be drafted by LLM with thorough review/revision by me to finalize it and ensure it meets my standards.
+The design and this readme were authored by me, the human. The implementation was drafted by LLM with thorough review/revision by me to refactor it and ensure it meets my standards.
